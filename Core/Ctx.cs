@@ -37,6 +37,12 @@ namespace ZapretUi
         public static string MigrateFrom = null;
         public static ImageSource AppIcon = null;
 
+        // Бинарник обхода: zapret 1.x — bin\winws.exe, zapret 2.x — bin\winws2.exe
+        public static string WinwsExe => File.Exists(Path.Combine(BinDir, "winws2.exe")) ? "winws2.exe" : "winws.exe";
+        public static string WinwsName => Path.GetFileNameWithoutExtension(WinwsExe);
+        public static string WinwsPath => Path.Combine(BinDir, WinwsExe);
+        public static bool IsWinws2 => WinwsName == "winws2";
+
         public static UiState UiState = new UiState();
         public static MainWindow Main = null;
 

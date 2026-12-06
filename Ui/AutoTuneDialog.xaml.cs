@@ -36,6 +36,7 @@ namespace ZapretUi
         readonly HashSet<string> _resultsBefore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool _saved;
         bool _finalDone;
+        bool _started; // подбор реально запускался — только тогда чистим промежуточные отчёты при закрытии
         int _roundsDone, _roundsTotal;
 
         public AutoTuneDialog()
@@ -60,7 +61,21 @@ namespace ZapretUi
             BtnStart.Click += (s, e) => Safe.Run(Start);
             BtnSave.Click += (s, e) => Safe.Run(SaveResult);
             BtnClose.Click += (s, e) => { if (ConfirmStop()) Close(); };
-            Closed += (s, e) => { Ctx.AutoTuneActive = false; AutoTune.SetTuneLock(false); StopProcess(); AutoTune.CleanCandidates(); CleanupResults(_finalDone); };
+            Closed += (s, e) => { Ctx.AutoTuneActive = false; AutoTune.SetTuneLock(false); StopProcess(); AutoTune.CleanCandidates(); if (_started) CleanupResults(_finalDone); };
+
+            // Оси подбора построены на синтаксисе zapret 1.x (--dpi-desync-*); с zapret 2.x (winws2, lua-desync) они несовместимы
+            if (Ctx.IsWinws2)
+            {
+                BtnStart.IsEnabled = false;
+                BtnStart.ToolTip = "Пока недоступно";
+                StrategyList.Children.Insert(0, new TextBlock
+                {
+                    Text = "Автоподбор пока не поддерживает zapret 2.x — стратегии теперь описываются на Lua, и оси подбора нужно переписывать. Пользуйтесь обычным тестом.",
+                    Foreground = Theme.Pal["Warn"],
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(2, 0, 0, 8),
+                });
+            }
         }
 
         bool ConfirmStop()
@@ -78,7 +93,9 @@ namespace ZapretUi
                 try { _proc.Dispose(); } catch { }
                 _proc = null;
             }
-            Proc.KillByName("winws");
+            // winws убиваем, только если прерываем реально идущий подбор:
+            // иначе закрытие окна автотюна убивало бы работающую службу пользователя
+            if (_started && _phase != PhaseKind.Done) Zapret.KillWinws();
         }
 
         // Промежуточные файлы результатов фаз подбора пользователю не нужны — убираем.
@@ -125,7 +142,7 @@ namespace ZapretUi
                 if (Ctx.Main != null) Ctx.Main.Busy("Удаляю службу zapret", Zapret.RemoveServiceForTest);
                 else Zapret.RemoveServiceForTest();
             }
-            if (st.Mode == "manual") Proc.KillByName("winws");
+            if (st.Mode == "manual") Zapret.KillWinws();
 
             BtnStart.IsEnabled = false;
             StrategiesCard.IsEnabled = false;
@@ -134,6 +151,7 @@ namespace ZapretUi
             _resultsBefore.Clear();
             _saved = false;
             _finalDone = false;
+            _started = true;
             foreach (var f in ResultsModel.GetResultFiles()) _resultsBefore.Add(f.FullName);
 
             _phase = PhaseKind.PreTest;

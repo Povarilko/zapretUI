@@ -211,7 +211,8 @@ namespace ZapretUi
 
                 if (cur.Type == "standard")
                 {
-                    var tm = Regex.Match(line, "^\\s+(\\w+) : (.*?)\\s*\\| Ping: (.*)$");
+                    // В отчётах 2.x имя цели выровнено пробелами (DiscordMain          : ...) — \s+ перед двоеточием
+                    var tm = Regex.Match(line, "^\\s+(\\w+)\\s+: (.*?)\\s*\\| Ping: (.*)$");
                     if (!tm.Success) continue;
                     string key = tm.Groups[1].Value;
                     var tokens = new List<Token>();

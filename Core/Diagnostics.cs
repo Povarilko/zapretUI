@@ -186,12 +186,12 @@ namespace ZapretUi
             }
             catch { }
 
-            // WinDivert без winws.exe остаётся от другого обхода или от упавшего zapret
+            // WinDivert без winws остаётся от другого обхода или от упавшего zapret
             string div = Proc.ServiceStatus("WinDivert");
-            if (Process.GetProcessesByName("winws").Length == 0 && (div == "Running" || div == "StopPending"))
+            if (Zapret.GetWinwsProcesses().Length == 0 && (div == "Running" || div == "StopPending"))
             {
-                if (RemoveServiceByName("WinDivert")) Add("good", "WinDivert работал без winws.exe — удалён");
-                else Add("bad", "WinDivert работает без winws.exe и не удаляется", "Его держит другой обход. Удалите службы других обходов ниже или найдите, какая программа использует WinDivert.");
+                if (RemoveServiceByName("WinDivert")) Add("good", "WinDivert работал без winws — удалён");
+                else Add("bad", "WinDivert работает без winws и не удаляется", "Его держит другой обход. Удалите службы других обходов ниже или найдите, какая программа использует WinDivert.");
             }
 
             Ctx.DiagConflicts = ConflictNames.Where(ServiceExists).ToList();

@@ -319,12 +319,12 @@ namespace ZapretUi
             else
             {
                 // Ручная стратегия из старой папки: её командная строка здесь не узнаётся,
-                // поэтому смотрим на путь к winws.exe, а имя берём из перенесённой истории
+                // поэтому смотрим на путь к winws, а имя берём из перенесённой истории
                 bool oldWinwsRunning;
                 try
                 {
                     string prefix = old.TrimEnd('\\') + "\\";
-                    oldWinwsRunning = Process.GetProcessesByName("winws")
+                    oldWinwsRunning = Zapret.GetWinwsProcesses()
                         .Any(p => { try { return p.MainModule.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
                 }
                 catch { oldWinwsRunning = false; }

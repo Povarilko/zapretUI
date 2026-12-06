@@ -236,7 +236,7 @@ namespace ZapretUi
             if (r == null || r.Finished) return;
             r.Cancelled = true;
             r.Proc?.KillTree();
-            Proc.KillByName("winws");
+            Zapret.KillWinws();
             // То же, что делает сам тест в finally: вернуть ipset, переключённый для DPI-теста
             string bk = Path.Combine(Ctx.ListsDir, "ipset-all.test-backup.txt");
             if (File.Exists(bk)) File.Move(bk, Ctx.IpsetFile, true);

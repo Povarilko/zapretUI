@@ -126,8 +126,9 @@ namespace ZapretUi
                             Fail("В архиве не найден service.bat — это не похоже на релиз zapret-discord-youtube.");
                             return;
                         }
-                        // Антивирусы любят удалять winws.exe и драйвер WinDivert сразу после распаковки
-                        foreach (var f in new[] { @"bin\winws.exe", @"bin\WinDivert64.sys" })
+                        // Антивирусы любят удалять winws и драйвер WinDivert сразу после распаковки
+                        string winwsFile = File.Exists(Path.Combine(newRoot, @"bin\winws2.exe")) ? @"bin\winws2.exe" : @"bin\winws.exe";
+                        foreach (var f in new[] { winwsFile, @"bin\WinDivert64.sys" })
                         {
                             if (!File.Exists(Path.Combine(newRoot, f)))
                             {

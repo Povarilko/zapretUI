@@ -64,6 +64,23 @@ namespace ZapretUi
                 catch (Exception ex) { MessageDialog.ShowError(ex.Message); }
                 LoadSettings();
             };
+
+            // YouTube WS: режим общий с service.bat (utils\youtube_ws.enabled), применяется при перезапуске стратегии
+            CbYoutubeWs.SelectionChanged += (s, e) => Safe.Run(() =>
+            {
+                if (Ctx.Loading) return;
+                Zapret.SetYoutubeWsMode((string)((ComboBoxItem)CbYoutubeWs.SelectedItem).Tag);
+                SetYoutubeWsChanged();
+            });
+            BtnApplyYoutubeWs.Click += (s, e) => Safe.Run(() =>
+            {
+                Cursor = Cursors.Wait;
+                try { RestartActive(); }
+                finally { Cursor = null; }
+                TxtYoutubeWsMsg.Text = "";
+                YoutubeWsMsgPanel.Visibility = Visibility.Collapsed;
+                UpdateStatus();
+            });
             BtnIpsetUpdate.Click += (s, e) =>
             {
                 Cursor = Cursors.Wait;
@@ -179,6 +196,10 @@ namespace ZapretUi
                 _ => "Список IP не используется, работают только списки доменов.",
             };
             if (!File.Exists(Ctx.IpsetBak) && ip != "loaded") TxtIpsetInfo.Text += " Для режима loaded сначала обновите список.";
+            // YouTube WS есть только в zapret 2.x — на 1.x карточку прячем
+            bool ytws = Zapret.TestYoutubeWsSupport();
+            YoutubeWsCard.Visibility = ytws ? Visibility.Visible : Visibility.Collapsed;
+            if (ytws) SelectComboTag(CbYoutubeWs, Zapret.GetYoutubeWsMode());
             ChkUpdates.IsChecked = File.Exists(Ctx.UpdFlag);
             ChkAskBeforeTest.IsChecked = !Ctx.UiState.AutoRemoveServiceForTest;
             SelectComboTag(CbTheme, Ctx.UiState.ThemeMode);
@@ -200,6 +221,23 @@ namespace ZapretUi
             {
                 TxtSettingsMsg.Text = "Изменения применятся при следующем запуске стратегии.";
                 BtnApplySettings.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        // Панель применения в карточке YouTube WS — своя, чтобы не путать с настройками IPset/игрового фильтра
+        void SetYoutubeWsChanged()
+        {
+            var st = Zapret.GetState();
+            YoutubeWsMsgPanel.Visibility = Visibility.Visible;
+            if (st.Mode == "service" || st.Mode == "manual")
+            {
+                TxtYoutubeWsMsg.Text = "Изменения вступят в силу после перезапуска стратегии.";
+                BtnApplyYoutubeWs.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TxtYoutubeWsMsg.Text = "Изменения применятся при следующем запуске стратегии.";
+                BtnApplyYoutubeWs.Visibility = Visibility.Collapsed;
             }
         }
 

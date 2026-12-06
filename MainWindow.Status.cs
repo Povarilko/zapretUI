@@ -102,14 +102,15 @@ namespace ZapretUi
             }
             catch { }
 
-            if (st.Running) Ui.Pill(PillWinws, PillWinwsText, "winws.exe работает", "good");
-            else Ui.Pill(PillWinws, PillWinwsText, "winws.exe не запущен", "bad");
+            string procName = st.Running ? (st.ProcName ?? Ctx.WinwsExe) : Ctx.WinwsExe;
+            if (st.Running) Ui.Pill(PillWinws, PillWinwsText, $"{procName} работает", "good");
+            else Ui.Pill(PillWinws, PillWinwsText, $"{procName} не запущен", "bad");
             PillWinws.ToolTip = st.Running ? "Процесс обхода запущен" : "Обход сейчас не работает";
 
             if (st.DivertStatus == null) Ui.Pill(PillDivert, PillDivertText, "WinDivert не загружен", "na");
             else if (st.DivertStatus == "Running") Ui.Pill(PillDivert, PillDivertText, "WinDivert активен", "good");
             else Ui.Pill(PillDivert, PillDivertText, $"WinDivert: {st.DivertStatus}", "mid");
-            PillDivert.ToolTip = "Драйвер перехвата трафика, его загружает winws.exe";
+            PillDivert.ToolTip = "Драйвер перехвата трафика, его загружает " + procName;
 
             UpdateStartButton();
 
@@ -142,7 +143,7 @@ namespace ZapretUi
                         sub = "запущена вручную";
                         break;
                     case "unknown":
-                        TxtActive.Text = "winws.exe работает";
+                        TxtActive.Text = $"{procName} работает";
                         sub = "не удалось понять, какая стратегия запущена";
                         if (lastName != null) sub += $" · последняя: {lastName}";
                         break;

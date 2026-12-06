@@ -295,6 +295,29 @@
               </StackPanel>
             </Border>
 
+            <!-- YouTube WS: профиль обхода для googlevideo.com из service.bat zapret 2.x (пункт 7 меню) -->
+            <Border x:Name="YoutubeWsCard" Style="{StaticResource Card}" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="YouTube WS" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                <TextBlock Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
+                           Text="Отдельный профиль обхода для googlevideo.com — домена, с которого качается видео YouTube. Помогает, когда сайт открывается, а видео не грузится. Тот же режим, что пункт 7 в service.bat: настройка общая."/>
+                <Grid Margin="0,4">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Режим" Style="{StaticResource Label}"/>
+                  <ComboBox x:Name="CbYoutubeWs" Grid.Column="1" Width="200" HorizontalAlignment="Left">
+                    <ComboBoxItem Tag="ws-disorder" Content="ws-disorder — по умолчанию"/>
+                    <ComboBoxItem Tag="ws-disorder2" Content="ws-disorder2"/>
+                    <ComboBoxItem Tag="ws-fake" Content="ws-fake"/>
+                    <ComboBoxItem Tag="disabled" Content="disabled — выключен"/>
+                  </ComboBox>
+                </Grid>
+                <DockPanel x:Name="YoutubeWsMsgPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                  <Button x:Name="BtnApplyYoutubeWs" DockPanel.Dock="Right" Style="{StaticResource Primary}" Tag="&#xE72C;" Content="Применить сейчас" Height="28"/>
+                  <TextBlock x:Name="TxtYoutubeWsMsg" FontSize="12" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+
             <Border Style="{StaticResource Card}" Margin="0,12,0,0">
               <StackPanel>
                 <TextBlock Text="Оформление" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>

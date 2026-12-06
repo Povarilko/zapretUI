@@ -57,7 +57,7 @@ namespace ZapretUi
                 if (dlg.ShowDialog(this) != true) return;
                 string dir = Path.GetDirectoryName(dlg.FileName);
                 if (!Zapret.TestZapretFolder(dir))
-                    throw new Exception($"В папке {dir} нет bin\\winws.exe — это не похоже на zapret-discord-youtube.");
+                    throw new Exception($"В папке {dir} нет bin\\winws.exe или bin\\winws2.exe — это не похоже на zapret-discord-youtube.");
                 Updater.OpenZapretFolder(dir);
                 Close();
             });

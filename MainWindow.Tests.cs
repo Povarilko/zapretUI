@@ -95,7 +95,7 @@ namespace ZapretUi
             }
             // Ручную стратегию останавливаем сами и после теста запускаем снова без консоли
             _preTestManual = st.Mode == "manual" ? st.Active : null;
-            if (_preTestManual != null) Proc.KillByName("winws");
+            if (_preTestManual != null) Zapret.KillWinws();
 
             // «Без обхода» — служебный .bat на время теста
             if (setup.Baseline) Zapret.NewBaselineBat();

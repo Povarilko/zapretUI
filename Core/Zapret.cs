@@ -14,6 +14,7 @@ namespace ZapretUi
     public class ZapretState
     {
         public bool Running;
+        public string ProcName; // winws.exe или winws2.exe — по факту запущенного процесса
         public bool ServiceExists;
         public string ServiceStatus;
         public string ServiceStrategy;
@@ -58,12 +59,16 @@ namespace ZapretUi
 
         public static void NewBaselineBat()
         {
+            // winws2 (zapret 2.x) не знает старых --wf-tcp/--wf-udp — фильтруем порт 1 в новом синтаксисе
+            string line = Ctx.IsWinws2
+                ? "start \"zapret: %~n0\" /min \"%~dp0bin\\winws2.exe\" --wf-tcp-in=1 --wf-udp-in=1 --wf-tcp-out=1 --wf-udp-out=1"
+                : "start \"zapret: %~n0\" /min \"%~dp0bin\\winws.exe\" --wf-tcp=1 --wf-udp=1";
             Fs.WriteTextFile(Ctx.BaselineBat, new[]
             {
                 "@echo off",
                 ":: Created by zapret-ui for the \"no bypass\" test run and removed after it.",
                 ":: winws watches only port 1, so traffic goes as without zapret.",
-                "start \"zapret: %~n0\" /min \"%~dp0bin\\winws.exe\" --wf-tcp=1 --wf-udp=1",
+                line,
             });
         }
 
@@ -72,7 +77,8 @@ namespace ZapretUi
             try { if (File.Exists(Ctx.BaselineBat)) File.Delete(Ctx.BaselineBat); } catch { }
         }
 
-        // Аргументы winws.exe из .bat: строка от winws.exe" до конца (с продолжениями через ^)
+        // Аргументы winws из .bat: строка от winws.exe"/winws2.exe" до конца (с продолжениями через ^).
+        // В стратегиях 2.x блок запуска разбит на строки с пустыми строками между ними — их пропускаем.
         public static string GetBatArgs(string path)
         {
             var sb = new StringBuilder();
@@ -82,12 +88,15 @@ namespace ZapretUi
                 string line = raw;
                 if (!capture)
                 {
-                    int i = line.IndexOf("winws.exe\"", StringComparison.Ordinal);
+                    int i = line.IndexOf("winws2.exe\"", StringComparison.Ordinal);
+                    int skip = 11;
+                    if (i < 0) { i = line.IndexOf("winws.exe\"", StringComparison.Ordinal); skip = 10; }
                     if (i < 0) continue;
                     capture = true;
-                    line = line.Substring(i + 10);
+                    line = line.Substring(i + skip);
                 }
                 string t = line.TrimEnd();
+                if (t.Length == 0) continue; // пустая строка-продолжение в стратегиях 2.x
                 bool cont = t.EndsWith("^", StringComparison.Ordinal);
                 if (cont) t = t.Substring(0, t.Length - 1);
                 sb.Append(' ').Append(t);
@@ -115,14 +124,72 @@ namespace ZapretUi
         static string ReplaceIgnoreCase(string input, string pattern, string replacement)
             => Regex.Replace(input, Regex.Escape(pattern), m => replacement.Replace("$", "$$"), RegexOptions.IgnoreCase);
 
-        public static string ExpandBatArgs(string path, GameFilterInfo gameVars)
+        // Режим YouTube WS из utils\youtube_ws.enabled (service.bat load_youtube_ws).
+        // Если файла нет — ws-disorder, как в service.bat
+        public static string GetYoutubeWsMode()
+        {
+            string mode = "ws-disorder";
+            try
+            {
+                string f = Path.Combine(Ctx.UtilsDir, "youtube_ws.enabled");
+                if (File.Exists(f))
+                {
+                    var m = Regex.Match(File.ReadAllText(f), "(?im)^\\s*mode=([a-z][a-z0-9-]*)");
+                    if (m.Success) mode = m.Groups[1].Value;
+                }
+            }
+            catch { }
+            return mode;
+        }
+
+        // Как service.bat save_youtube_ws_settings: mode=<name> в utils\youtube_ws.enabled
+        public static void SetYoutubeWsMode(string mode)
+        {
+            var allowed = new[] { "disabled", "ws-fake", "ws-disorder", "ws-disorder2" };
+            if (!allowed.Contains(mode)) throw new Exception($"Неизвестный режим YouTube WS: {mode}.");
+            Fs.WriteTextFile(Path.Combine(Ctx.UtilsDir, "youtube_ws.enabled"), new[] { "mode=" + mode });
+        }
+
+        // Поддержка YouTube WS появилась в service.bat zapret 2.x
+        public static bool TestYoutubeWsSupport()
+        {
+            try { return File.Exists(Ctx.ServiceBat) && File.ReadAllText(Ctx.ServiceBat).Contains("youtube_ws"); }
+            catch { return false; }
+        }
+
+        // service.bat load_youtube_ws: режим из utils\youtube_ws.enabled (по умолчанию ws-disorder).
+        // Возвращает значения %YoutubeWSOptions% и %YoutubeWSProfile% как их выставляет service.bat 2.x
+        public static (string Options, string Profile) GetYoutubeWsVars(string mode = null)
+        {
+            mode ??= GetYoutubeWsMode();
+            if (mode == "disabled") return ("", "");
+            string actions = mode switch
+            {
+                "ws-fake" => "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+                "ws-disorder2" => "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
+                _ => "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero",
+            };
+            // Относительные пути резолвятся из bin (служба стартует с --chdir, ручной запуск — с cwd=bin)
+            string options = "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"..\\lua\\wssize-compensate.lua\" --lua-init=@\"..\\lua\\wssize-retry.lua\"";
+            if (mode == "ws-fake") options += " --blob=gz:0x00000000";
+            string profile = "--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all"
+                + " --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x"
+                + " --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello " + actions + " --new";
+            return (options, profile);
+        }
+
+        public static string ExpandBatArgs(string path, GameFilterInfo gameVars, (string Options, string Profile)? ytws = null)
         {
             var s = GetBatArgs(path);
+            var yt = ytws ?? GetYoutubeWsVars();
             s = ReplaceIgnoreCase(s, "%BIN%", Ctx.BinDir + "\\");
             s = ReplaceIgnoreCase(s, "%LISTS%", Ctx.ListsDir + "\\");
+            s = ReplaceIgnoreCase(s, "%LUA%", Path.Combine(Ctx.Root, "lua") + "\\");
             s = ReplaceIgnoreCase(s, "%GameFilterTCP%", gameVars.TCP);
             s = ReplaceIgnoreCase(s, "%GameFilterUDP%", gameVars.UDP);
             s = ReplaceIgnoreCase(s, "%GameFilter%", gameVars.Any);
+            s = ReplaceIgnoreCase(s, "%YoutubeWSOptions%", yt.Options);
+            s = ReplaceIgnoreCase(s, "%YoutubeWSProfile%", yt.Profile);
             return s;
         }
 
@@ -131,7 +198,9 @@ namespace ZapretUi
             string argLine = ExpandBatArgs(s.File.FullName, GetServiceGameFilter()).Trim();
             var m = Regex.Match(argLine, "%\\w+%");
             if (m.Success) throw new Exception($"В {s.Name} есть переменная {m.Value}, которую окно не знает. Запустите этот .bat вручную или через service.bat.");
-            if (string.IsNullOrEmpty(argLine)) throw new Exception($"В {s.Name} не найдена строка запуска winws.exe.");
+            if (string.IsNullOrEmpty(argLine)) throw new Exception($"В {s.Name} не найдена строка запуска {Ctx.WinwsExe}.");
+            // Как service.bat 2.x: первым аргументом службы идёт --chdir (рабочий каталог = bin, для относительных путей lua)
+            if (Ctx.IsWinws2) argLine = "--chdir " + argLine;
             return argLine;
         }
 
@@ -169,22 +238,48 @@ namespace ZapretUi
 
         public static string FindStrategyByCommandLine(string cmdLine)
         {
-            int i = cmdLine.ToLowerInvariant().IndexOf("winws.exe", StringComparison.Ordinal);
+            int i = cmdLine.ToLowerInvariant().IndexOf("winws2.exe", StringComparison.Ordinal);
+            int skip = 10;
+            if (i < 0) { i = cmdLine.ToLowerInvariant().IndexOf("winws.exe", StringComparison.Ordinal); skip = 9; }
             if (i < 0) return null;
-            string actual = FormatArgs(cmdLine.Substring(i + 9));
+            string actual = FormatArgs(cmdLine.Substring(i + skip));
+            // Служба 2.x стартует с --chdir первым аргументом — в развёрнутых аргументах .bat его нет
+            actual = Regex.Replace(actual, "^--chdir(=\\S+)?\\s+", "");
             // Текущие порты игрового фильтра и стандартные варианты на случай, если фильтр меняли после запуска
             var variants = new List<GameFilterInfo> { GetServiceGameFilter() };
             foreach (var m in new[] { "off", "all", "tcp", "udp" }) variants.Add(GameFilterVars(m));
+            // Режим YouTube WS могли переключить после запуска — перебираем все
+            var ytVariants = new List<(string, string)> { GetYoutubeWsVars() };
+            foreach (var m in new[] { "disabled", "ws-fake", "ws-disorder", "ws-disorder2" }) ytVariants.Add(GetYoutubeWsVars(m));
             foreach (var s in Ctx.Strategies)
                 foreach (var v in variants)
-                    if (FormatArgs(ExpandBatArgs(s.File.FullName, v)) == actual)
-                        return s.Name;
+                    foreach (var yt in ytVariants)
+                        if (FormatArgs(ExpandBatArgs(s.File.FullName, v, yt)) == actual)
+                            return s.Name;
             return null;
+        }
+
+        // Процессы обхода: winws (1.x) и/или winws2 (2.x)
+        public static System.Diagnostics.Process[] GetWinwsProcesses()
+        {
+            var a = System.Diagnostics.Process.GetProcessesByName("winws");
+            var b = System.Diagnostics.Process.GetProcessesByName("winws2");
+            if (a.Length == 0) return b;
+            if (b.Length == 0) return a;
+            var both = new System.Diagnostics.Process[a.Length + b.Length];
+            a.CopyTo(both, 0); b.CopyTo(both, a.Length);
+            return both;
+        }
+
+        public static void KillWinws()
+        {
+            Proc.KillByName("winws");
+            Proc.KillByName("winws2");
         }
 
         public static ZapretState GetState()
         {
-            var procs = Process.GetProcessesByName("winws");
+            var procs = GetWinwsProcesses();
             bool svcExists = ServiceInstalled();
             string svcStatus = svcExists ? Proc.ServiceStatus("zapret") : null;
             string divStatus = Proc.ServiceStatus("WinDivert");
@@ -243,6 +338,7 @@ namespace ZapretUi
             return new ZapretState
             {
                 Running = procs.Length > 0,
+                ProcName = procs.Length > 0 ? procs[0].ProcessName + ".exe" : Ctx.WinwsExe,
                 ServiceExists = svcExists,
                 ServiceStatus = svcStatus,
                 ServiceStrategy = svcStrategy,
@@ -287,18 +383,28 @@ namespace ZapretUi
             if (Ctx.GraceUntil < DateTime.Now.AddSeconds(8)) Ctx.GraceUntil = DateTime.Now.AddSeconds(8);
             Proc.Sc("stop zapret");
             Proc.Sc("delete zapret");
-            Proc.KillByName("winws");
+            KillWinws();
             GC.Collect();
             GC.WaitForPendingFinalizers();
-            for (int i = 0; i < 20 && ServiceInstalled(); i++) Thread.Sleep(250);
+            for (int i = 0; i < 20 && ServiceInstalled(); i++)
+            {
+                // SCM службу уже забыл (sc query 1060), а ключ реестра осиротел — убираем его сами,
+                // иначе ServiceInstalled() по реестру вечно видит «установленную» службу
+                if (Proc.ServiceStatus("zapret") == null)
+                {
+                    try { Registry.LocalMachine.DeleteSubKeyTree(Ctx.SvcKey, false); } catch { }
+                    break;
+                }
+                Thread.Sleep(250);
+            }
             if (ServiceInstalled()) throw new Exception("Служба zapret ещё удаляется. Подождите несколько секунд и попробуйте снова.");
         }
 
-        // «Remove Services» в service.bat: служба zapret, winws.exe и драйвер WinDivert
+        // «Remove Services» в service.bat: служба zapret, winws и драйвер WinDivert
         public static void RemoveAllServicesCore()
         {
             if (ServiceInstalled()) RemoveZapretServiceCore();
-            else Proc.KillByName("winws");
+            else KillWinws();
             // После остановки winws драйвер WinDivert обычно выгружается и удаляется сам
             Thread.Sleep(300);
             foreach (var n in new[] { "WinDivert", "WinDivert14" })
@@ -320,10 +426,13 @@ namespace ZapretUi
             // Стратегии ссылаются на lists\*-user.txt; в свежей папке их нет, а без них winws сразу завершается
             InitializeUserLists();
             if (ServiceInstalled()) RemoveZapretServiceCore();
-            Proc.KillByName("winws");
-            string winws = Path.Combine(Ctx.BinDir, "winws.exe");
+            KillWinws();
+            string winws = Ctx.WinwsPath;
+            // Кавычки внутри аргументов экранируем, как service.bat 2.x: иначе разбор командной строки
+            // sc.exe разрывает значения с пробелами (--name="Domain Quic") и CreateService отклоняет строку
+            string argEsc = argLine.Replace("\"", "\\\"");
             // Как New-Service: ImagePath = "winws" аргументы
-            Proc.Sc($"create zapret binPath= \"\\\"{winws}\\\" {argLine}\" start= auto DisplayName= \"zapret\"");
+            Proc.Sc($"create zapret binPath= \"\\\"{winws}\\\" {argEsc}\" start= auto DisplayName= \"zapret\"");
             try
             {
                 using var k = Registry.LocalMachine.CreateSubKey(Ctx.SvcKey);
@@ -336,10 +445,17 @@ namespace ZapretUi
             Ctx.GraceUntil = DateTime.Now.AddSeconds(8);
             Ctx.UiState.SetLastStrategy(name);
 
-            // Служба может стартовать и тут же упасть — проверяем
-            Thread.Sleep(1500);
-            string status = Proc.ServiceStatus("zapret");
-            if (status != "Running" || Process.GetProcessesByName("winws").Length == 0)
+            // Служба может стартовать и тут же упасть — проверяем.
+            // winws2 под SCM стартует не мгновенно (StartPending), поэтому ждём до 8 секунд
+            string status = null;
+            for (int i = 0; i < 16; i++)
+            {
+                Thread.Sleep(500);
+                status = Proc.ServiceStatus("zapret");
+                if (status == "Running" && GetWinwsProcesses().Length > 0) break;
+                if (status == "Stopped" || status == null) break;
+            }
+            if (status != "Running" || GetWinwsProcesses().Length == 0)
             {
                 var missing = Regex.Matches(argLine, "\"([A-Za-z]:\\\\[^\"]+)\"")
                     .Select(m => m.Groups[1].Value).Distinct().Where(p => !File.Exists(p)).ToArray();
@@ -357,9 +473,11 @@ namespace ZapretUi
             Ctx.GraceUntil = DateTime.Now.AddSeconds(15);
             if (!ServiceInstalled())
             {
-                Proc.KillByName("winws");
+                KillWinws();
                 string desc = !string.IsNullOrEmpty(p.Description) ? p.Description : "Zapret DPI bypass software";
-                Proc.Sc($"create zapret binPath= \"{p.ImagePath}\" start= auto DisplayName= \"zapret\"");
+                // ImagePath содержит кавычки аргументов (--name="Domain Quic") — экранируем для разбора sc.exe
+                string imgEsc = p.ImagePath.Replace("\"", "\\\"");
+                Proc.Sc($"create zapret binPath= \"{imgEsc}\" start= auto DisplayName= \"zapret\"");
                 Proc.Sc($"description zapret \"{desc}\"");
                 if (!string.IsNullOrEmpty(p.Strategy))
                 {
@@ -376,18 +494,18 @@ namespace ZapretUi
             Ctx.UiState.Save();
         }
 
-        // Запуск стратегии без службы (через winws.exe напрямую, без консоли)
+        // Запуск стратегии без службы (через winws напрямую, без консоли)
         public static void StartStrategyManualCore(string name)
         {
             var bat = Ctx.Strategies.FirstOrDefault(b => b.Name == name);
             if (bat == null) throw new Exception($"Не найден файл стратегии: {name}.bat");
             string argLine = GetStrategyArgs(bat);
-            Proc.KillByName("winws");
+            KillWinws();
             Thread.Sleep(300);
 
             InitializeUserLists();
             EnableTcpTimestamps();
-            var psi = new ProcessStartInfo(Path.Combine(Ctx.BinDir, "winws.exe"), argLine)
+            var psi = new ProcessStartInfo(Ctx.WinwsPath, argLine)
             {
                 WorkingDirectory = Ctx.BinDir,
                 UseShellExecute = false,
@@ -396,7 +514,7 @@ namespace ZapretUi
             var p = Process.Start(psi);
             Thread.Sleep(700);
             if (p == null || p.HasExited)
-                throw new Exception($"winws.exe сразу завершился (код {(p?.ExitCode ?? -1)}). Попробуйте запустить {name}.bat вручную, чтобы увидеть ошибку.");
+                throw new Exception($"{Ctx.WinwsExe} сразу завершился (код {(p?.ExitCode ?? -1)}). Попробуйте запустить {name}.bat вручную, чтобы увидеть ошибку.");
             Ctx.LastPids = "-";
             Ctx.PendingSource = "ui";
             Ctx.GraceUntil = DateTime.Now.AddSeconds(8);
@@ -588,7 +706,7 @@ namespace ZapretUi
             return "?";
         }
 
-        // Папка zapret, из которой установлена служба (по пути к winws.exe в ImagePath), или null
+        // Папка zapret, из которой установлена служба (по пути к winws в ImagePath), или null
         public static string GetServiceRoot()
         {
             string img = null;
@@ -599,7 +717,7 @@ namespace ZapretUi
             }
             catch { return null; }
             if (img == null) return null;
-            var m = Regex.Match(img, "^\\s*\"?([^\"]+?\\\\)bin\\\\winws\\.exe", RegexOptions.IgnoreCase);
+            var m = Regex.Match(img, "^\\s*\"?([^\"]+?\\\\)bin\\\\winws2?\\.exe", RegexOptions.IgnoreCase);
             return m.Success ? m.Groups[1].Value.TrimEnd('\\') : null;
         }
 
@@ -610,7 +728,8 @@ namespace ZapretUi
         }
 
         public static bool TestZapretFolder(string dir)
-            => File.Exists(Path.Combine(dir, "service.bat")) && File.Exists(Path.Combine(dir, "bin", "winws.exe"));
+            => File.Exists(Path.Combine(dir, "service.bat"))
+                && (File.Exists(Path.Combine(dir, "bin", "winws.exe")) || File.Exists(Path.Combine(dir, "bin", "winws2.exe")));
 
         // Копирует содержимое папки в другую с заменой файлов
         public static void CopyTree(string from, string to)
